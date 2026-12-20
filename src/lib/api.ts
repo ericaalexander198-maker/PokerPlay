@@ -16,13 +16,19 @@ export type TableView = {
   code: string
   hostId: string
   status: 'waiting' | 'betting' | 'showdown'
+  street: 'preflop' | 'flop' | 'turn' | 'river'
   pot: number
   currentBet: number
+  minRaise: number
   toAct: string | null
   dealerIndex: number
   winners: string[]
   message: string
   handNumber: number
+  turnStartedAt: number | null
+  community: Array<{ id: string; rank: number; suit: string }>
+  log: Array<{ id: string; text: string; at: number }>
+  messages: Array<{ id: string; userId: string; name: string; text: string; at: number }>
   players: Array<{
     userId: string
     name: string
@@ -31,7 +37,9 @@ export type TableView = {
     cards: Array<{ id: string; rank: number; suit: string }>
     folded: boolean
     bet: number
+    committed: number
     acted: boolean
+    lastAction: string | null
     hidden?: boolean
   }>
 }
@@ -63,6 +71,8 @@ export const api = {
   deal: (id: string) => request<TableView>(`/api/tables/${id}/deal`, { method: 'POST' }),
   act: (id: string, action: string, raiseTo?: number) =>
     request<TableView>(`/api/tables/${id}/action`, { method: 'POST', body: JSON.stringify({ action, raiseTo }) }),
+  chat: (id: string, text: string) =>
+    request<TableView>(`/api/tables/${id}/chat`, { method: 'POST', body: JSON.stringify({ text }) }),
   invite: (id: string, handle: string) =>
     request<{ code: string; handle: string; url: string; xIntent: string; xDm: string }>(`/api/tables/${id}/invite`, {
       method: 'POST',
