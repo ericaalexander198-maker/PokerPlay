@@ -74,6 +74,11 @@ export async function getUser(id: string): Promise<UserRow | null> {
   return rows[0] ?? null
 }
 
+export async function getUserByHandle(handle: string): Promise<UserRow | null> {
+  const rows = await sql<UserRow>('select * from users where lower(handle) = $1 order by created_at asc limit 1', [handle])
+  return rows[0] ?? null
+}
+
 export async function createSession(userId: string): Promise<string> {
   const id = randomId(24)
   const expires = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30)

@@ -1,20 +1,20 @@
 import { readdir, readFile } from 'node:fs/promises'
-import { PGlite } from '@electric-sql/pglite'
 import pg from 'pg'
 
 const databaseUrl = process.env.DATABASE_URL?.trim() ?? ''
-const published = (process.env.CURSOR_APP_ID?.trim() ?? '') !== ''
-const cache = globalThis as unknown as { dbPool?: pg.Pool; dbLocal?: Promise<PGlite> }
+const cache = globalThis as unknown as { dbPool?: pg.Pool; dbLocal?: Promise<LocalDb> }
+
+type LocalDb = {
+  query: <T>(text: string, params?: unknown[]) => Promise<{ rows: T[] }>
+  exec: (text: string) => Promise<unknown>
+  transaction: <T>(fn: (tx: LocalDb) => Promise<T>) => Promise<T>
+  close: () => Promise<void>
+}
 
 export async function sql<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
   if (databaseUrl !== '') {
     cache.dbPool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 })
     return (await cache.dbPool.query(text, params)).rows as T[]
-  }
-  const building =
-    process.env.npm_lifecycle_event === 'build' || process.env.NEXT_PHASE === 'phase-production-build'
-  if (published && !building) {
-    throw new Error('DATABASE_URL is not set: declare the database in cursor-app.json and publish again')
   }
   cache.dbLocal ??= startLocal().catch((error: unknown) => {
     cache.dbLocal = undefined
@@ -23,8 +23,10 @@ export async function sql<T = Record<string, unknown>>(text: string, params: unk
   return (await (await cache.dbLocal).query<T>(text, params)).rows
 }
 
-async function startLocal(): Promise<PGlite> {
-  const db = new PGlite(process.env.NODE_ENV === 'production' ? undefined : '.pglite')
+async function startLocal(): Promise<LocalDb> {
+  const { PGlite } = await import('@electric-sql/pglite')
+  const dataDir = process.env.VERCEL ? '/tmp/pokerplay-pglite' : process.env.NODE_ENV === 'production' ? undefined : '.pglite'
+  const db = new PGlite(dataDir) as unknown as LocalDb
   try {
     await db.exec('create table if not exists schema_migrations (name text primary key)')
     const done = new Set((await db.query<{ name: string }>('select name from schema_migrations')).rows.map((row) => row.name))

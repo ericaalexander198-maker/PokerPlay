@@ -5,18 +5,14 @@ import { evaluateHand } from './game/evaluate'
 import { api, type PublicUser, type TableView } from './lib/api'
 import { useWallet } from './hooks/useWallet'
 
-type Config = { google: boolean; x: boolean; devLogin: boolean }
-
 export default function App() {
   const wallet = useWallet()
-  const [config, setConfig] = useState<Config>({ google: false, x: false, devLogin: false })
   const [user, setUser] = useState<PublicUser | null>(null)
   const [invites, setInvites] = useState<Array<{ code: string; invited_handle: string }>>([])
   const [table, setTable] = useState<TableView | null>(null)
   const [joinCode, setJoinCode] = useState('')
   const [inviteHandle, setInviteHandle] = useState('')
-  const [devName, setDevName] = useState('')
-  const [devHandle, setDevHandle] = useState('')
+  const [loginHandle, setLoginHandle] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -29,10 +25,7 @@ export default function App() {
   }
 
   useEffect(() => {
-    void api.config().then(setConfig).catch(() => undefined)
     void refreshMe().catch(() => undefined)
-    const authError = new URLSearchParams(window.location.search).get('authError')
-    if (authError) setError(authError)
     if (inviteFromUrl) setJoinCode(inviteFromUrl.toUpperCase())
   }, [inviteFromUrl])
 
@@ -127,37 +120,31 @@ export default function App() {
           <section className="pp-login-card">
             <p className="pp-kicker">Welcome to the table</p>
             <h1>Poker Play</h1>
-            <p>Sign in with Google or X. Every account gets a free Base onchain wallet and a starting chip stack.</p>
-            <a className={`pp-btn wide ${config.google ? '' : 'disabled'}`} href={config.google ? '/api/auth/google' : undefined}>
-              Continue with Google
-            </a>
-            <a className={`pp-btn wide dark ${config.x ? '' : 'disabled'}`} href={config.x ? '/api/auth/x' : undefined}>
-              Continue with X
-            </a>
-            {!config.google || !config.x ? (
-              <p className="pp-help">Google and X login turn on when those OAuth credentials are added for this app.</p>
-            ) : null}
-            {config.devLogin ? (
-              <form className="pp-dev" onSubmit={(event) => {
-                event.preventDefault()
-                void run(async () => {
-                  const data = await api.devLogin(devName, devHandle)
-                  setUser(data.user)
-                })
-              }}>
-                <p>Local test sign-in</p>
-                <input value={devName} onChange={(event) => setDevName(event.target.value)} placeholder="Display name" />
-                <input value={devHandle} onChange={(event) => setDevHandle(event.target.value)} placeholder="X handle (optional)" />
-                <button type="submit" className="pp-btn wide">Enter table</button>
-              </form>
-            ) : null}
+            <p>Type your X handle to get an account. Every account gets a free Base onchain wallet and a starting chip stack.</p>
+            <form className="pp-dev" onSubmit={(event) => {
+              event.preventDefault()
+              void run(async () => {
+                const data = await api.handleLogin(loginHandle)
+                setUser(data.user)
+              })
+            }}>
+              <input
+                value={loginHandle}
+                onChange={(event) => setLoginHandle(event.target.value)}
+                placeholder="@yourhandle"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+              />
+              <button type="submit" className="pp-btn wide">Enter table</button>
+            </form>
           </section>
         </main>
       ) : !table ? (
         <main className="pp-lobby">
           <section className="pp-panel">
             <h2>Your seat</h2>
-            <p>{user.name}{user.handle ? ` · @${user.handle}` : ''}</p>
+            <p>{user.handle ? `@${user.handle}` : user.name}</p>
             <p className="pp-mono">Base account {user.walletAddress}</p>
             {user.connectedWallet ? <p className="pp-mono">Connected {user.connectedWallet}</p> : null}
             <button type="button" className="pp-btn" onClick={() => void run(async () => {
