@@ -1,6 +1,6 @@
 # Poker Play
 
-Multiplayer 2-card poker with a Poker Now style table, invite codes, X handle invites, daily chips, X handle login, and Base wallet connect.
+Multiplayer No-Limit Hold'em with a Poker Now style mobile table, invite codes, X handle invites, daily chips, X handle login, and Base wallet connect.
 
 ## Local development
 

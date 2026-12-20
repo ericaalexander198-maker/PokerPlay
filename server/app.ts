@@ -15,12 +15,14 @@ import { isValidHandle, normalizeHandle } from '../src/game/handles'
 import { appOrigin } from './origin'
 import {
   actOnTable,
+  chatOnTable,
   createTable,
   dealHand,
   getTable,
   inviteHandle,
   invitesForUser,
   joinTable,
+  loadTableForViewer,
   viewTable,
 } from './tables'
 import type { PlayerAction } from '../src/game/tableEngine'
@@ -141,12 +143,12 @@ app.post('/api/tables/join', async (req, res) => {
 app.get('/api/tables/:id', async (req, res) => {
   const user = await requireUser(req, res)
   if (!user) return
-  const row = await getTable(req.params.id)
-  if (!row) {
-    res.status(404).json({ error: 'Table not found.' })
-    return
+  try {
+    const row = await loadTableForViewer(req.params.id)
+    res.json(viewTable(row, user.id))
+  } catch (error) {
+    res.status(404).json({ error: error instanceof Error ? error.message : 'Table not found.' })
   }
-  res.json(viewTable(row, user.id))
 })
 
 app.post('/api/tables/:id/deal', async (req, res) => {
@@ -174,6 +176,18 @@ app.post('/api/tables/:id/action', async (req, res) => {
     res.json(viewTable(row, user.id))
   } catch (error) {
     res.status(400).json({ error: error instanceof Error ? error.message : 'Action failed.' })
+  }
+})
+
+app.post('/api/tables/:id/chat', async (req, res) => {
+  const user = await requireUser(req, res)
+  if (!user) return
+  try {
+    await chatOnTable(user, req.params.id, String(req.body?.text ?? ''))
+    const row = await loadTableForViewer(req.params.id)
+    res.json(viewTable(row, user.id))
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : 'Could not send chat.' })
   }
 })
 

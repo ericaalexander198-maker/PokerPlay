@@ -63,249 +63,459 @@ function cryptoRandom() {
   return Math.random();
 }
 
-// src/game/evaluate.ts
-function rankName(rank) {
+// src/game/holdem.ts
+var CATEGORY = {
+  high: 0,
+  pair: 1,
+  twoPair: 2,
+  trips: 3,
+  straight: 4,
+  flush: 5,
+  fullHouse: 6,
+  quads: 7,
+  straightFlush: 8
+};
+function rankLabel(rank) {
+  return RANK_LABELS[rank] ?? String(rank);
+}
+function plural(rank) {
   if (rank === 14) return "Aces";
   if (rank === 13) return "Kings";
   if (rank === 12) return "Queens";
   if (rank === 11) return "Jacks";
-  return `${RANK_LABELS[rank]}s`;
+  return `${rankLabel(rank)}s`;
 }
-function evaluateHand(cards) {
-  if (cards.length !== 2) {
-    throw new Error("2-Card Poker hands must contain exactly two cards.");
+function straightHigh(ranks) {
+  const unique = [...new Set(ranks)].sort((a, b) => b - a);
+  if (unique.includes(14)) unique.push(1);
+  for (let i = 0; i <= unique.length - 5; i += 1) {
+    const window = unique.slice(i, i + 5);
+    if (window[0] - window[4] === 4) return window[0] === 14 && window[1] === 5 ? 5 : window[0];
   }
-  const first = cards[0];
-  const second = cards[1];
-  if (!first || !second) {
-    throw new Error("2-Card Poker hands must contain exactly two cards.");
-  }
-  const high = first.rank >= second.rank ? first.rank : second.rank;
-  const kicker = first.rank >= second.rank ? second.rank : first.rank;
-  const isPair = first.rank === second.rank;
-  if (isPair) {
+  return null;
+}
+function evaluateFive(cards) {
+  if (cards.length !== 5) throw new Error("A Hold\u2019em made hand needs five cards.");
+  const ranks = cards.map((card) => card.rank).sort((a, b) => b - a);
+  const flush = cards.every((card) => card.suit === cards[0]?.suit);
+  const straight = straightHigh(ranks);
+  const counts = /* @__PURE__ */ new Map();
+  for (const rank of ranks) counts.set(rank, (counts.get(rank) ?? 0) + 1);
+  const groups = [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0]);
+  if (flush && straight) {
     return {
-      category: "pair",
-      isPair: true,
-      pairRank: first.rank,
-      high,
-      kicker,
-      label: `Pair of ${rankName(first.rank)}`
+      score: [CATEGORY.straightFlush, straight],
+      label: straight === 14 ? "Royal flush" : `Straight flush, ${rankLabel(straight)} high`
     };
   }
-  return {
-    category: "high-card",
-    isPair: false,
-    pairRank: null,
-    high,
-    kicker,
-    label: `${RANK_LABELS[high]}-${RANK_LABELS[kicker]} high`
-  };
-}
-function compareHands(player, dealer) {
-  if (player.isPair && !dealer.isPair) return "win";
-  if (!player.isPair && dealer.isPair) return "loss";
-  if (player.isPair && dealer.isPair) {
-    const playerPair = player.pairRank ?? 0;
-    const dealerPair = dealer.pairRank ?? 0;
-    if (playerPair > dealerPair) return "win";
-    if (playerPair < dealerPair) return "loss";
-    return "push";
+  if (groups[0]?.[1] === 4) {
+    return { score: [CATEGORY.quads, groups[0][0], groups[1]?.[0] ?? 0], label: `Four of a kind, ${plural(groups[0][0])}` };
   }
-  if (player.high > dealer.high) return "win";
-  if (player.high < dealer.high) return "loss";
-  if (player.kicker > dealer.kicker) return "win";
-  if (player.kicker < dealer.kicker) return "loss";
-  return "push";
+  if (groups[0]?.[1] === 3 && groups[1]?.[1] === 2) {
+    return {
+      score: [CATEGORY.fullHouse, groups[0][0], groups[1][0]],
+      label: `Full house, ${plural(groups[0][0])} full of ${plural(groups[1][0])}`
+    };
+  }
+  if (flush) return { score: [CATEGORY.flush, ...ranks], label: `Flush, ${rankLabel(ranks[0] ?? 0)} high` };
+  if (straight) return { score: [CATEGORY.straight, straight], label: `Straight, ${rankLabel(straight)} high` };
+  if (groups[0]?.[1] === 3) {
+    const kickers = groups.slice(1).map((group) => group[0]);
+    return { score: [CATEGORY.trips, groups[0][0], ...kickers], label: `Three of a kind, ${plural(groups[0][0])}` };
+  }
+  if (groups[0]?.[1] === 2 && groups[1]?.[1] === 2) {
+    const highPair = Math.max(groups[0][0], groups[1][0]);
+    const lowPair = Math.min(groups[0][0], groups[1][0]);
+    return {
+      score: [CATEGORY.twoPair, highPair, lowPair, groups[2]?.[0] ?? 0],
+      label: `Two pair, ${plural(highPair)} and ${plural(lowPair)}`
+    };
+  }
+  if (groups[0]?.[1] === 2) {
+    const kickers = groups.slice(1).map((group) => group[0]);
+    return { score: [CATEGORY.pair, groups[0][0], ...kickers], label: `Pair of ${plural(groups[0][0])}` };
+  }
+  return { score: [CATEGORY.high, ...ranks], label: `High card ${rankLabel(ranks[0] ?? 0)}` };
+}
+function combinations(cards, size) {
+  const result = [];
+  const walk = (start, picked) => {
+    if (picked.length === size) {
+      result.push([...picked]);
+      return;
+    }
+    for (let i = start; i < cards.length; i += 1) {
+      const card = cards[i];
+      if (!card) continue;
+      picked.push(card);
+      walk(i + 1, picked);
+      picked.pop();
+    }
+  };
+  walk(0, []);
+  return result;
+}
+function compareHoldem(a, b) {
+  const length = Math.max(a.score.length, b.score.length);
+  for (let i = 0; i < length; i += 1) {
+    const left = a.score[i] ?? 0;
+    const right = b.score[i] ?? 0;
+    if (left !== right) return left - right;
+  }
+  return 0;
+}
+function evaluateHoldem(cards) {
+  if (cards.length < 5) throw new Error("Need at least five cards to evaluate a Hold\u2019em hand.");
+  let best = evaluateFive(cards.slice(0, 5));
+  for (const combo of combinations(cards, 5)) {
+    const value = evaluateFive(combo);
+    if (compareHoldem(value, best) > 0) best = value;
+  }
+  return best;
 }
 
 // src/game/tableEngine.ts
-var TABLE_ANTE = 10;
-var TABLE_MIN_RAISE = 10;
-var TABLE_MAX_SEATS = 6;
+var SMALL_BLIND = 5;
+var BIG_BLIND = 10;
+var TABLE_MAX_SEATS = 9;
 var STARTING_CHIPS = 2500;
 var DAILY_CHIPS = 1e3;
+var TURN_MS = 2e4;
+var NEXT_HAND_MS = 4500;
+function clonePlayers(players) {
+  return players.map((player) => ({ ...player, cards: [...player.cards] }));
+}
+function cloneState(state) {
+  return {
+    ...state,
+    players: clonePlayers(state.players),
+    community: [...state.community],
+    deck: [...state.deck],
+    winners: [...state.winners],
+    log: [...state.log],
+    messages: [...state.messages]
+  };
+}
+function pushLog(state, text) {
+  state.log = [...state.log.slice(-79), { id: `${Date.now()}-${state.log.length}`, text, at: Date.now() }];
+}
+function playerName(state, userId) {
+  return state.players.find((player) => player.userId === userId)?.name ?? "Player";
+}
+function livePlayers(state) {
+  return state.players.filter((player) => !player.folded && player.cards.length === 2);
+}
+function canAct(player) {
+  return !player.folded && player.stack > 0 && player.cards.length === 2;
+}
+function nextIndex(state, fromIndex, predicate) {
+  const count = state.players.length;
+  for (let step = 1; step <= count; step += 1) {
+    const index = (fromIndex + step) % count;
+    const player = state.players[index];
+    if (player && predicate(player)) return index;
+  }
+  return fromIndex;
+}
+function postBlind(player, amount) {
+  const paid = Math.min(amount, player.stack);
+  player.stack -= paid;
+  player.bet += paid;
+  player.committed += paid;
+  player.lastAction = paid < amount ? "all-in" : null;
+  return paid;
+}
+function draw(state) {
+  const card = state.deck.shift();
+  if (!card) throw new Error("Deck ran out while dealing.");
+  return card;
+}
 function createWaitingTable(players) {
   return {
     status: "waiting",
+    street: "preflop",
     pot: 0,
     currentBet: 0,
+    minRaise: BIG_BLIND,
     toAct: null,
     dealerIndex: 0,
-    players,
+    players: players.map((player) => ({
+      ...player,
+      cards: [],
+      folded: false,
+      bet: 0,
+      committed: 0,
+      acted: false,
+      lastAction: null
+    })),
+    community: [],
     deck: [],
     winners: [],
-    message: players.length < 2 ? "Waiting for another player" : "Host can deal the next hand",
-    handNumber: 0
+    message: players.length < 2 ? "Waiting for another player" : "Starting next hand",
+    handNumber: 0,
+    turnStartedAt: null,
+    nextHandAt: null,
+    log: [],
+    messages: []
   };
 }
 function startHand(state, random = cryptoRandom) {
-  const eligible = state.players.filter((player) => player.stack >= TABLE_ANTE);
-  if (eligible.length < 2) {
-    throw new Error("Need at least two players with enough chips to deal.");
-  }
-  const players = state.players.map((player) => {
-    if (player.stack < TABLE_ANTE) {
-      return { ...player, cards: [], folded: true, bet: 0, acted: true };
+  const next = cloneState(state);
+  const ready = next.players.filter((player) => player.stack > 0);
+  if (ready.length < 2) throw new Error("Need at least two players with chips to deal.");
+  next.players = next.players.map((player) => ({
+    ...player,
+    cards: [],
+    folded: player.stack <= 0,
+    bet: 0,
+    committed: 0,
+    acted: player.stack <= 0,
+    lastAction: null
+  }));
+  next.deck = shuffleDeck(createDeck(), random);
+  next.community = [];
+  next.winners = [];
+  next.pot = 0;
+  next.street = "preflop";
+  next.currentBet = 0;
+  next.minRaise = BIG_BLIND;
+  next.nextHandAt = null;
+  next.handNumber += 1;
+  next.dealerIndex = next.handNumber === 1 ? next.players.findIndex((player) => player.stack > 0) : nextIndex(next, next.dealerIndex, (player) => player.stack > 0);
+  const seated = next.players.filter((player) => !player.folded);
+  const headsUp = seated.length === 2;
+  const sbIndex = headsUp ? next.dealerIndex : nextIndex(next, next.dealerIndex, (player) => !player.folded);
+  const bbIndex = nextIndex(next, sbIndex, (player) => !player.folded);
+  const sb = next.players[sbIndex];
+  const bb = next.players[bbIndex];
+  if (!sb || !bb) throw new Error("Could not post blinds.");
+  postBlind(sb, SMALL_BLIND);
+  postBlind(bb, BIG_BLIND);
+  next.currentBet = Math.max(sb.bet, bb.bet);
+  for (let round = 0; round < 2; round += 1) {
+    let index = next.dealerIndex;
+    for (let step = 0; step < next.players.length; step += 1) {
+      index = (index + 1) % next.players.length;
+      const player = next.players[index];
+      if (!player || player.folded) continue;
+      player.cards.push(draw(next));
     }
-    return {
-      ...player,
-      stack: player.stack - TABLE_ANTE,
-      cards: [],
-      folded: false,
-      bet: TABLE_ANTE,
-      acted: false
-    };
-  });
-  const deck = shuffleDeck(createDeck(), random);
-  let cursor = 0;
-  for (const player of players) {
-    if (player.folded) continue;
-    const first = deck[cursor];
-    const second = deck[cursor + 1];
-    if (!first || !second) throw new Error("Deck ran out while dealing.");
-    player.cards = [first, second];
-    cursor += 2;
   }
-  const dealerIndex = state.handNumber === 0 ? 0 : (state.dealerIndex + 1) % players.length;
-  const next = {
-    status: "betting",
-    pot: players.reduce((sum, player) => sum + player.bet, 0),
-    currentBet: TABLE_ANTE,
-    toAct: null,
-    dealerIndex,
-    players,
-    deck: deck.slice(cursor),
-    winners: [],
-    message: "Hand dealt",
-    handNumber: state.handNumber + 1
-  };
-  next.toAct = nextActiveUserId(next, dealerIndex);
+  const firstIndex = headsUp ? sbIndex : nextIndex(next, bbIndex, (player) => canAct(player));
+  next.status = "betting";
+  next.toAct = next.players[firstIndex]?.userId ?? null;
+  next.turnStartedAt = Date.now();
   next.message = `${playerName(next, next.toAct)} to act`;
+  pushLog(next, `Hand #${next.handNumber} dealt. Blinds ${SMALL_BLIND}/${BIG_BLIND}.`);
   return next;
+}
+function collectStreetBets(state) {
+  for (const player of state.players) {
+    state.pot += player.bet;
+    player.bet = 0;
+    player.acted = !canAct(player);
+  }
+  state.currentBet = 0;
+  state.minRaise = BIG_BLIND;
+}
+function dealStreet(state) {
+  draw(state);
+  if (state.street === "preflop") {
+    state.community.push(draw(state), draw(state), draw(state));
+    state.street = "flop";
+    pushLog(state, "Flop dealt.");
+  } else if (state.street === "flop") {
+    state.community.push(draw(state));
+    state.street = "turn";
+    pushLog(state, "Turn dealt.");
+  } else if (state.street === "turn") {
+    state.community.push(draw(state));
+    state.street = "river";
+    pushLog(state, "River dealt.");
+  }
+}
+function bettingComplete(state) {
+  const live = livePlayers(state);
+  if (live.length <= 1) return true;
+  const actors = live.filter((player) => player.stack > 0);
+  if (actors.length === 0) return true;
+  return live.every((player) => player.bet === state.currentBet || player.stack === 0) && actors.every((player) => player.acted);
+}
+function awardPots(state) {
+  const contributors = state.players.filter((player) => player.committed > 0);
+  const levels = [...new Set(contributors.map((player) => player.committed))].sort((a, b) => a - b);
+  let previous = 0;
+  const payouts = /* @__PURE__ */ new Map();
+  for (const level of levels) {
+    const slicePlayers = contributors.filter((player) => player.committed >= level);
+    const amount = (level - previous) * slicePlayers.length;
+    previous = level;
+    if (amount <= 0) continue;
+    const eligible = slicePlayers.filter((player) => !player.folded && player.cards.length === 2);
+    if (eligible.length === 0) continue;
+    let best = evaluateHoldem([...eligible[0].cards, ...state.community]);
+    let winners = [eligible[0]];
+    for (const player of eligible.slice(1)) {
+      const value = evaluateHoldem([...player.cards, ...state.community]);
+      const compared = compareHoldem(value, best);
+      if (compared > 0) {
+        best = value;
+        winners = [player];
+      } else if (compared === 0) {
+        winners.push(player);
+      }
+    }
+    const share = Math.floor(amount / winners.length);
+    let remainder = amount - share * winners.length;
+    for (const winner of winners) {
+      const extra = remainder > 0 ? 1 : 0;
+      if (remainder > 0) remainder -= 1;
+      winner.stack += share + extra;
+      payouts.set(winner.userId, (payouts.get(winner.userId) ?? 0) + share + extra);
+    }
+  }
+  state.winners = [...payouts.keys()];
+  const labels = state.winners.map((id) => playerName(state, id)).join(", ");
+  if (state.winners.length === 1) {
+    const winner = state.players.find((player) => player.userId === state.winners[0]);
+    const label = winner ? evaluateHoldem([...winner.cards, ...state.community]).label : "";
+    state.message = `${labels} wins ${payouts.get(state.winners[0]) ?? 0}${label ? ` with ${label}` : ""}`;
+  } else {
+    state.message = `Split pot: ${labels}`;
+  }
+  pushLog(state, state.message);
+}
+function finishHand(state, foldWin) {
+  collectStreetBets(state);
+  if (foldWin) {
+    const winner = livePlayers(state)[0];
+    if (winner) {
+      winner.stack += state.pot;
+      state.winners = [winner.userId];
+      state.message = `${winner.name} wins ${state.pot}`;
+      pushLog(state, state.message);
+    }
+  } else {
+    while (state.community.length < 5) dealStreet(state);
+    awardPots(state);
+  }
+  state.status = "showdown";
+  state.toAct = null;
+  state.turnStartedAt = null;
+  state.nextHandAt = Date.now() + NEXT_HAND_MS;
+  state.pot = 0;
+  for (const player of state.players) player.bet = 0;
+  return state;
+}
+function advanceIfNeeded(state) {
+  const live = livePlayers(state);
+  if (live.length === 1) return finishHand(state, true);
+  if (!bettingComplete(state)) {
+    const from = state.players.findIndex((player) => player.userId === state.toAct);
+    const next = nextIndex(state, from < 0 ? state.dealerIndex : from, (player) => canAct(player) && !(player.acted && player.bet === state.currentBet));
+    const actor = state.players[next];
+    state.toAct = actor?.userId ?? null;
+    state.turnStartedAt = Date.now();
+    state.message = `${playerName(state, state.toAct)} to act`;
+    return state;
+  }
+  collectStreetBets(state);
+  const stillAble = livePlayers(state).filter((player) => player.stack > 0);
+  if (state.street === "river" || stillAble.length <= 1) return finishHand(state, false);
+  dealStreet(state);
+  const first = nextIndex(state, state.dealerIndex, (player) => canAct(player));
+  state.toAct = state.players[first]?.userId ?? null;
+  state.turnStartedAt = Date.now();
+  state.message = `${playerName(state, state.toAct)} to act`;
+  if (livePlayers(state).filter((player) => player.stack > 0).length <= 1) return advanceIfNeeded(state);
+  return state;
 }
 function applyAction(state, userId, action, raiseTo) {
   if (state.status !== "betting") throw new Error("No betting round is open.");
   if (state.toAct !== userId) throw new Error("It is not your turn.");
-  const players = state.players.map((player) => ({ ...player, cards: [...player.cards] }));
-  const actor = players.find((player) => player.userId === userId);
+  const next = cloneState(state);
+  const actor = next.players.find((player) => player.userId === userId);
   if (!actor || actor.folded) throw new Error("You are not in this hand.");
   if (action === "fold") {
     actor.folded = true;
     actor.acted = true;
+    actor.lastAction = "fold";
+    pushLog(next, `${actor.name} folds`);
   } else if (action === "check") {
-    if (actor.bet !== state.currentBet) throw new Error("You must call or fold.");
+    if (actor.bet !== next.currentBet) throw new Error("You must call or fold.");
     actor.acted = true;
+    actor.lastAction = "check";
+    pushLog(next, `${actor.name} checks`);
   } else if (action === "call") {
-    const need = state.currentBet - actor.bet;
+    const need = next.currentBet - actor.bet;
     if (need <= 0) throw new Error("Nothing to call.");
     const paid = Math.min(need, actor.stack);
     actor.stack -= paid;
     actor.bet += paid;
+    actor.committed += paid;
     actor.acted = true;
+    actor.lastAction = actor.stack === 0 ? "all-in" : "call";
+    pushLog(next, `${actor.name} calls ${paid}`);
   } else if (action === "raise") {
-    const target = raiseTo ?? state.currentBet + TABLE_MIN_RAISE;
-    if (target < state.currentBet + TABLE_MIN_RAISE && actor.stack + actor.bet > state.currentBet) {
-      throw new Error(`Minimum raise is ${TABLE_MIN_RAISE}.`);
-    }
-    const need = target - actor.bet;
-    if (need <= 0) throw new Error("Raise must increase the bet.");
-    const paid = Math.min(need, actor.stack);
+    const minTarget = next.currentBet === 0 ? BIG_BLIND : next.currentBet + next.minRaise;
+    const maxTarget = actor.bet + actor.stack;
+    const target = Math.min(maxTarget, Math.max(raiseTo ?? minTarget, Math.min(minTarget, maxTarget)));
+    if (target <= actor.bet) throw new Error("Raise must increase the bet.");
+    if (target < minTarget && target !== maxTarget) throw new Error(`Minimum raise is to ${minTarget}.`);
+    const paid = target - actor.bet;
+    const raiseSize = target - next.currentBet;
     actor.stack -= paid;
-    actor.bet += paid;
+    actor.bet = target;
+    actor.committed += paid;
     actor.acted = true;
-    const nextBet = Math.max(state.currentBet, actor.bet);
-    for (const player of players) {
-      if (player.userId !== actor.userId && !player.folded) player.acted = false;
+    actor.lastAction = actor.stack === 0 ? "all-in" : next.currentBet === 0 ? "bet" : "raise";
+    if (target > next.currentBet) {
+      next.minRaise = Math.max(BIG_BLIND, raiseSize);
+      next.currentBet = target;
+      for (const player of next.players) {
+        if (player.userId !== actor.userId && canAct(player)) player.acted = false;
+      }
     }
-    return finishAction({ ...state, players, currentBet: nextBet, pot: potOf(players) }, userId);
+    pushLog(next, `${actor.name} ${actor.lastAction} ${target}`);
   } else {
     throw new Error("Unknown action.");
   }
-  return finishAction({ ...state, players, pot: potOf(players) }, userId);
+  return advanceIfNeeded(next);
+}
+function applyTimeout(state, now = Date.now()) {
+  if (state.status !== "betting" || !state.toAct || !state.turnStartedAt) return state;
+  if (now - state.turnStartedAt < TURN_MS) return state;
+  const actor = state.players.find((player) => player.userId === state.toAct);
+  if (!actor) return state;
+  return applyAction(state, actor.userId, actor.bet === state.currentBet ? "check" : "fold");
+}
+function maybeStartNextHand(state, now = Date.now(), random = cryptoRandom) {
+  if (state.status === "betting") return state;
+  if (state.status === "showdown" && state.nextHandAt && now < state.nextHandAt) return state;
+  if (state.players.filter((player) => player.stack > 0).length < 2) {
+    return { ...state, status: "waiting", message: "Waiting for another player", toAct: null };
+  }
+  return startHand(state, random);
+}
+function addChatMessage(state, userId, name, text) {
+  const clean = text.trim().slice(0, 180);
+  if (!clean) throw new Error("Type a chat message.");
+  const next = cloneState(state);
+  next.messages = [...next.messages.slice(-49), { id: `${Date.now()}-${next.messages.length}`, userId, name, text: clean, at: Date.now() }];
+  return next;
 }
 function publicTableView(state, viewerId, revealAll) {
+  const showCards = revealAll || state.status === "showdown";
   return {
     ...state,
     deck: [],
+    pot: state.pot + state.players.reduce((sum, player) => sum + player.bet, 0),
     players: state.players.map((player) => ({
       ...player,
-      cards: revealAll || player.userId === viewerId || state.status === "showdown" ? player.cards : [],
-      hidden: !(revealAll || player.userId === viewerId || state.status === "showdown")
+      cards: showCards || player.userId === viewerId ? player.cards : [],
+      hidden: !(showCards || player.userId === viewerId)
     }))
   };
-}
-function finishAction(state, actorId) {
-  const live = state.players.filter((player) => !player.folded);
-  if (live.length === 1) {
-    return settle(state, live.map((player) => player.userId), `${live[0]?.name ?? "Player"} wins the pot`);
-  }
-  const matched = live.every((player) => player.acted && (player.bet === state.currentBet || player.stack === 0));
-  if (matched) {
-    return settleShowdown(state);
-  }
-  const actorIndex = state.players.findIndex((player) => player.userId === actorId);
-  const toAct = nextActiveUserId(state, actorIndex);
-  return {
-    ...state,
-    toAct,
-    message: `${playerName(state, toAct)} to act`
-  };
-}
-function settleShowdown(state) {
-  const live = state.players.filter((player) => !player.folded && player.cards.length === 2);
-  let best = live[0];
-  if (!best) return settle(state, [], "Hand ended");
-  let winners = [best.userId];
-  for (const player of live.slice(1)) {
-    const result = compareHands(evaluateHand(player.cards), evaluateHand(best.cards));
-    if (result === "win") {
-      best = player;
-      winners = [player.userId];
-    } else if (result === "push") {
-      winners.push(player.userId);
-    }
-  }
-  const labels = winners.map((id) => playerName(state, id)).join(", ");
-  return settle(state, winners, winners.length > 1 ? `Split pot: ${labels}` : `${labels} wins with ${evaluateHand(best.cards).label}`);
-}
-function settle(state, winners, message) {
-  const players = state.players.map((player) => ({ ...player, cards: [...player.cards], bet: 0 }));
-  if (winners.length > 0) {
-    const share = Math.floor(state.pot / winners.length);
-    let remainder = state.pot - share * winners.length;
-    for (const winnerId of winners) {
-      const winner = players.find((player) => player.userId === winnerId);
-      if (!winner) continue;
-      winner.stack += share + (remainder > 0 ? 1 : 0);
-      if (remainder > 0) remainder -= 1;
-    }
-  }
-  return {
-    ...state,
-    status: "showdown",
-    toAct: null,
-    players,
-    winners,
-    message,
-    pot: 0
-  };
-}
-function nextActiveUserId(state, fromIndex) {
-  const count = state.players.length;
-  for (let step = 1; step <= count; step += 1) {
-    const player = state.players[(fromIndex + step) % count];
-    if (player && !player.folded && (player.stack > 0 || player.bet < state.currentBet || !player.acted)) {
-      if (!player.folded) return player.userId;
-    }
-  }
-  return state.players.find((player) => !player.folded)?.userId ?? null;
-}
-function potOf(players) {
-  return players.reduce((sum, player) => sum + player.bet, 0);
-}
-function playerName(state, userId) {
-  return state.players.find((player) => player.userId === userId)?.name ?? "Player";
 }
 
 // server/crypto.ts
@@ -516,7 +726,20 @@ function appOrigin(req) {
 
 // server/tables.ts
 function parseState(row) {
-  return JSON.parse(row.state_json);
+  const state = JSON.parse(row.state_json);
+  state.community ??= [];
+  state.log ??= [];
+  state.messages ??= [];
+  state.street ??= "preflop";
+  state.minRaise ??= 10;
+  state.turnStartedAt ??= null;
+  state.nextHandAt ??= null;
+  state.players = state.players.map((player) => ({
+    ...player,
+    committed: player.committed ?? 0,
+    lastAction: player.lastAction ?? null
+  }));
+  return state;
 }
 async function saveState(id, state) {
   await sql("update tables set state_json = $1, updated_at = now() where id = $2", [JSON.stringify(state), id]);
@@ -526,18 +749,39 @@ async function syncStacks(state) {
     await sql("update users set chips = $1 where id = $2", [player.stack, player.userId]);
   }
 }
+async function refreshStacks(state) {
+  if (state.status === "betting") return;
+  for (const player of state.players) {
+    const fresh = await getUser(player.userId);
+    if (fresh) player.stack = fresh.chips;
+  }
+}
+async function persistProgress(row, state) {
+  let next = applyTimeout(state);
+  if (next.status === "showdown" || next.status === "waiting") {
+    await refreshStacks(next);
+    next = maybeStartNextHand(next);
+  }
+  if (JSON.stringify(next) !== JSON.stringify(state)) {
+    await saveState(row.id, next);
+    if (next.status !== "betting") await syncStacks(next);
+  }
+  return next;
+}
 async function createTable(user) {
   const id = randomId();
   const code = inviteCode();
   const player = {
     userId: user.id,
-    name: user.name,
+    name: user.handle ? user.handle : user.name,
     handle: user.handle,
     stack: user.chips,
     cards: [],
     folded: false,
     bet: 0,
-    acted: false
+    committed: 0,
+    acted: false,
+    lastAction: null
   };
   const state = createWaitingTable([player]);
   await sql("insert into tables (id, code, host_id, state_json) values ($1, $2, $3, $4)", [
@@ -559,48 +803,65 @@ async function getTable(id) {
 async function joinTable(user, code) {
   const row = await getTableByCode(code);
   if (!row) throw new Error("No table found for that invite code.");
-  const state = parseState(row);
-  if (state.players.some((player) => player.userId === user.id)) return row;
-  if (state.status !== "waiting" && state.status !== "showdown") {
+  let state = parseState(row);
+  if (state.players.some((player) => player.userId === user.id)) {
+    await persistProgress(row, state);
+    return await getTable(row.id) ?? row;
+  }
+  if (state.status === "betting") {
     throw new Error("Wait for the current hand to finish before sitting down.");
   }
   if (state.players.length >= TABLE_MAX_SEATS) throw new Error("This table is full.");
   const fresh = await getUser(user.id);
   state.players.push({
     userId: user.id,
-    name: user.name,
+    name: user.handle ? user.handle : user.name,
     handle: user.handle,
     stack: fresh?.chips ?? user.chips,
     cards: [],
     folded: false,
     bet: 0,
-    acted: false
+    committed: 0,
+    acted: false,
+    lastAction: null
   });
-  state.message = state.players.length < 2 ? "Waiting for another player" : "Host can deal the next hand";
+  state.message = state.players.length < 2 ? "Waiting for another player" : "Starting next hand";
+  await refreshStacks(state);
+  state = maybeStartNextHand(state);
   await saveState(row.id, state);
+  if (state.status !== "betting") await syncStacks(state);
   return await getTable(row.id) ?? row;
 }
-async function dealHand(user, tableId) {
+async function loadTableForViewer(tableId) {
   const row = await getTable(tableId);
   if (!row) throw new Error("Table not found.");
+  await persistProgress(row, parseState(row));
+  return await getTable(tableId) ?? row;
+}
+async function dealHand(user, tableId) {
+  const row = await loadTableForViewer(tableId);
   if (row.host_id !== user.id) throw new Error("Only the host can deal.");
-  const current = parseState(row);
-  if (current.status === "betting") throw new Error("A hand is already in progress.");
-  for (const player of current.players) {
-    const fresh = await getUser(player.userId);
-    if (fresh) player.stack = fresh.chips;
-  }
-  const next = startHand({ ...current, status: current.status === "showdown" ? "waiting" : current.status });
-  await saveState(tableId, next);
-  await syncStacks(next);
-  return next;
+  let state = parseState(row);
+  if (state.status === "betting") throw new Error("A hand is already in progress.");
+  await refreshStacks(state);
+  state = maybeStartNextHand({ ...state, nextHandAt: null, status: state.status === "showdown" ? "waiting" : state.status });
+  await saveState(tableId, state);
+  await syncStacks(state);
+  return state;
 }
 async function actOnTable(user, tableId, action, raiseTo) {
-  const row = await getTable(tableId);
-  if (!row) throw new Error("Table not found.");
+  const row = await loadTableForViewer(tableId);
   const next = applyAction(parseState(row), user.id, action, raiseTo);
   await saveState(tableId, next);
   if (next.status === "showdown") await syncStacks(next);
+  return next;
+}
+async function chatOnTable(user, tableId, text) {
+  const row = await loadTableForViewer(tableId);
+  const state = parseState(row);
+  if (!state.players.some((player) => player.userId === user.id)) throw new Error("Join the table before chatting.");
+  const next = addChatMessage(state, user.id, user.handle ?? user.name, text);
+  await saveState(tableId, next);
   return next;
 }
 async function inviteHandle(user, tableId, handle) {
@@ -740,12 +1001,12 @@ app.post("/api/tables/join", async (req, res) => {
 app.get("/api/tables/:id", async (req, res) => {
   const user = await requireUser(req, res);
   if (!user) return;
-  const row = await getTable(req.params.id);
-  if (!row) {
-    res.status(404).json({ error: "Table not found." });
-    return;
+  try {
+    const row = await loadTableForViewer(req.params.id);
+    res.json(viewTable(row, user.id));
+  } catch (error) {
+    res.status(404).json({ error: error instanceof Error ? error.message : "Table not found." });
   }
-  res.json(viewTable(row, user.id));
 });
 app.post("/api/tables/:id/deal", async (req, res) => {
   const user = await requireUser(req, res);
@@ -771,6 +1032,17 @@ app.post("/api/tables/:id/action", async (req, res) => {
     res.json(viewTable(row, user.id));
   } catch (error) {
     res.status(400).json({ error: error instanceof Error ? error.message : "Action failed." });
+  }
+});
+app.post("/api/tables/:id/chat", async (req, res) => {
+  const user = await requireUser(req, res);
+  if (!user) return;
+  try {
+    await chatOnTable(user, req.params.id, String(req.body?.text ?? ""));
+    const row = await loadTableForViewer(req.params.id);
+    res.json(viewTable(row, user.id));
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : "Could not send chat." });
   }
 });
 app.post("/api/tables/:id/invite", async (req, res) => {

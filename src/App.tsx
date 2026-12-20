@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Copy, Gift, LogOut, Wallet } from 'lucide-react'
-import { PlayingCard, asCard } from './components/PlayingCard'
-import { evaluateHand } from './game/evaluate'
+import { Gift, LogOut, Wallet } from 'lucide-react'
+import { TableRoom } from './components/TableRoom'
 import { api, type PublicUser, type TableView } from './lib/api'
 import { useWallet } from './hooks/useWallet'
 
@@ -52,16 +51,6 @@ export default function App() {
     }
   }, [wallet.address, user?.id])
 
-  const meSeat = table?.players.find((player) => player.userId === user?.id)
-  const myTurn = Boolean(table && user && table.toAct === user.id && table.status === 'betting')
-  const myHand = meSeat && meSeat.cards.length === 2 ? evaluateHand(meSeat.cards.map(asCard)) : null
-  const seatedPlayers = useMemo(() => {
-    if (!table || !user) return []
-    const index = table.players.findIndex((player) => player.userId === user.id)
-    if (index < 0) return table.players
-    return [...table.players.slice(index), ...table.players.slice(0, index)]
-  }, [table, user])
-
   async function run(action: () => Promise<void>) {
     setError(null)
     try {
@@ -73,12 +62,12 @@ export default function App() {
 
   return (
     <div className="pp-shell">
-      <header className="pp-top">
+      {table && user ? null : <header className="pp-top">
         <div className="pp-brand">
           <span className="pp-logo">P</span>
           <div>
             <strong>Poker Play</strong>
-            <p>Multiplayer 2-card tables</p>
+            <p>Multiplayer Hold’em tables</p>
           </div>
         </div>
         <div className="pp-top-actions">
@@ -110,7 +99,7 @@ export default function App() {
             </>
           ) : null}
         </div>
-      </header>
+      </header>}
 
       {error ? <p className="pp-banner error">{error}</p> : null}
       {notice ? <p className="pp-banner">{notice}</p> : null}
@@ -174,86 +163,37 @@ export default function App() {
           </section>
         </main>
       ) : (
-        <main className="pp-game">
-          <div className="pp-table-meta">
-            <div>
-              <p className="pp-kicker">Invite code</p>
-              <strong>{table.code}</strong>
-            </div>
-            <button type="button" className="pp-btn ghost" onClick={() => {
-              void navigator.clipboard.writeText(`${window.location.origin}/?invite=${table.code}`)
-              setNotice('Invite link copied.')
-            }}>
-              <Copy size={16} /> Copy invite link
-            </button>
-            <form className="pp-invite-form" onSubmit={(event) => {
-              event.preventDefault()
-              void run(async () => {
-                const invite = await api.invite(table.id, inviteHandle)
-                setNotice(`Invite ready for @${invite.handle}`)
-                window.open(invite.xIntent, '_blank', 'noopener,noreferrer')
-              })
-            }}>
-              <input value={inviteHandle} onChange={(event) => setInviteHandle(event.target.value)} placeholder="@handle" />
-              <button type="submit" className="pp-btn">Invite on X</button>
-            </form>
-          </div>
-
-          <p className="pp-table-msg">{table.message}</p>
-          <section className="pp-felt">
-            <div className="pp-pot">Pot {table.pot}</div>
-            <div className="pp-seats">
-              {seatedPlayers.map((player, index) => (
-                <article key={player.userId} className={`pp-seat seat-${index} ${table.toAct === player.userId ? 'active' : ''} ${player.folded ? 'folded' : ''}`}>
-                  <div className="pp-seat-cards">
-                    {table.status === 'betting' && player.hidden ? (
-                      <>
-                        <PlayingCard faceUp={false} compact />
-                        <PlayingCard faceUp={false} compact />
-                      </>
-                    ) : player.cards.length === 2 ? (
-                      player.cards.map((card) => <PlayingCard key={card.id} card={asCard(card)} faceUp compact />)
-                    ) : (
-                      <>
-                        <div className="pp-empty" />
-                        <div className="pp-empty" />
-                      </>
-                    )}
-                  </div>
-                  <div className="pp-seat-meta">
-                    <strong>{player.name}</strong>
-                    <span>
-                      {player.stack.toLocaleString()} chips
-                      {player.bet > 0 ? ` · bet ${player.bet}` : ''}
-                    </span>
-                    {player.userId === user.id && myHand ? <em>{myHand.label}</em> : null}
-                  </div>
-                </article>
-              ))}
-            </div>
-          </section>
-
-          <div className="pp-actions">
-            {table.hostId === user.id && table.status !== 'betting' ? (
-              <button
-                type="button"
-                className="pp-btn"
-                disabled={table.players.length < 2}
-                onClick={() => void run(async () => {
-                  setTable(await api.deal(table.id))
-                  await refreshMe()
-                })}
-              >
-                Deal hand
-              </button>
-            ) : null}
-            <button type="button" className="pp-btn ghost" disabled={!myTurn} onClick={() => void run(async () => setTable(await api.act(table.id, 'fold')))}>Fold</button>
-            <button type="button" className="pp-btn ghost" disabled={!myTurn || (meSeat?.bet ?? 0) !== table.currentBet} onClick={() => void run(async () => setTable(await api.act(table.id, 'check')))}>Check</button>
-            <button type="button" className="pp-btn" disabled={!myTurn || (meSeat?.bet ?? 0) >= table.currentBet} onClick={() => void run(async () => setTable(await api.act(table.id, 'call')))}>Call</button>
-            <button type="button" className="pp-btn" disabled={!myTurn} onClick={() => void run(async () => setTable(await api.act(table.id, 'raise', table.currentBet + 10)))}>Raise 10</button>
-            <button type="button" className="pp-btn ghost" onClick={() => setTable(null)}>Leave table</button>
-          </div>
-        </main>
+        <TableRoom
+          table={table}
+          user={user}
+          inviteHandle={inviteHandle}
+          onInviteHandle={setInviteHandle}
+          onInvite={() => void run(async () => {
+            const invite = await api.invite(table.id, inviteHandle)
+            setNotice(`Invite ready for @${invite.handle}`)
+            window.open(invite.xIntent, '_blank', 'noopener,noreferrer')
+          })}
+          onCopyInvite={() => {
+            void navigator.clipboard.writeText(`${window.location.origin}/?invite=${table.code}`)
+            setNotice('Invite link copied.')
+          }}
+          onAct={(action, raiseTo) => void run(async () => {
+            setTable(await api.act(table.id, action, raiseTo))
+            await refreshMe()
+          })}
+          onChat={(text) => void run(async () => setTable(await api.chat(table.id, text)))}
+          onLeave={() => setTable(null)}
+          onClaim={() => void run(async () => {
+            const data = await api.claim()
+            setUser(data.user)
+            setNotice('Daily chips claimed.')
+          })}
+          onLogout={() => void run(async () => {
+            await api.logout()
+            setUser(null)
+            setTable(null)
+          })}
+        />
       )}
     </div>
   )

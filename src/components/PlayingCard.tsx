@@ -5,6 +5,7 @@ type PlayingCardProps = {
   card?: Card
   faceUp: boolean
   compact?: boolean
+  tiny?: boolean
 }
 
 const PIPS: Record<number, Array<[number, number]>> = {
@@ -53,17 +54,16 @@ function Face({ card }: { card: Card }) {
 function Back() {
   return (
     <svg viewBox="0 0 100 144" className="h-full w-full">
-      <rect x="1" y="1" width="98" height="142" rx="8" fill="#163d2c" stroke="#d4b483" />
-      <rect x="8" y="8" width="84" height="128" rx="5" fill="none" stroke="#d4b483" strokeOpacity="0.7" />
-      <path d="M50 30 L72 72 L50 114 L28 72 Z" fill="none" stroke="#e8d7b0" strokeWidth="1.4" />
-      <circle cx="50" cy="72" r="8" fill="#1f8a4c" stroke="#e8d7b0" />
-      <text x="50" y="132" textAnchor="middle" fill="#e8d7b0" fontSize="7" letterSpacing="1.4">PLAY</text>
+      <rect x="1" y="1" width="98" height="142" rx="8" fill="#c81e3a" stroke="#8f1428" />
+      <rect x="8" y="8" width="84" height="128" rx="5" fill="none" stroke="#f3c1c8" strokeOpacity="0.8" />
+      <path d="M18 28 H82 M18 52 H82 M18 76 H82 M18 100 H82" stroke="#f7d5da" strokeWidth="1.2" />
+      <text x="50" y="78" textAnchor="middle" fill="#fff4f5" fontSize="9" letterSpacing="1.2">POKER PLAY</text>
     </svg>
   )
 }
 
-export function PlayingCard({ card, faceUp, compact = false }: PlayingCardProps) {
-  const size = compact ? 'h-[72px] w-[52px]' : 'h-[108px] w-[76px] sm:h-[124px] sm:w-[88px]'
+export function PlayingCard({ card, faceUp, compact = false, tiny = false }: PlayingCardProps) {
+  const size = tiny ? 'pn-card-tiny' : compact ? 'pn-card-compact' : 'pn-card-board'
   return (
     <div className={`pp-card ${size} ${faceUp ? 'is-face' : ''}`}>
       <div className="pp-card-inner">

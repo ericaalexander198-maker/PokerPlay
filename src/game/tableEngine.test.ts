@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createCard } from './cards'
-import { applyAction, createWaitingTable, startHand, TABLE_ANTE, type SeatPlayer } from './tableEngine'
+import { applyAction, createWaitingTable, startHand, BIG_BLIND, SMALL_BLIND, type SeatPlayer } from './tableEngine'
 
 function seat(id: string, stack = 1000): SeatPlayer {
   return {
@@ -11,18 +10,21 @@ function seat(id: string, stack = 1000): SeatPlayer {
     cards: [],
     folded: false,
     bet: 0,
+    committed: 0,
     acted: false,
+    lastAction: null,
   }
 }
 
-describe('tableEngine', () => {
-  it('antes and deals two cards to each seated player', () => {
+describe('Hold’em tableEngine', () => {
+  it('posts blinds and deals two cards to each player', () => {
     const started = startHand(createWaitingTable([seat('a'), seat('b')]), () => 0.2)
     expect(started.status).toBe('betting')
-    expect(started.pot).toBe(TABLE_ANTE * 2)
+    expect(started.street).toBe('preflop')
     expect(started.players[0]?.cards).toHaveLength(2)
     expect(started.players[1]?.cards).toHaveLength(2)
-    expect(started.players[0]?.stack).toBe(1000 - TABLE_ANTE)
+    const blinds = started.players.reduce((sum, player) => sum + player.bet, 0)
+    expect(blinds).toBe(SMALL_BLIND + BIG_BLIND)
   })
 
   it('awards the pot to the last remaining player after a fold', () => {
@@ -33,24 +35,20 @@ describe('tableEngine', () => {
     expect(folded.status).toBe('showdown')
     expect(folded.winners).toHaveLength(1)
     expect(folded.winners[0]).not.toBe(actor)
-    const winner = folded.players.find((player) => player.userId === folded.winners[0])
-    expect(winner?.stack).toBe(1000 + TABLE_ANTE)
+    const total = folded.players.reduce((sum, player) => sum + player.stack, 0)
+    expect(total).toBe(2000)
   })
 
-  it('splits a tied showdown', () => {
-    const started = startHand(createWaitingTable([seat('a'), seat('b')]), () => 0.4)
-    const first = started.players[0]
-    const second = started.players[1]
-    if (!first || !second || !started.toAct) throw new Error('deal failed')
-    first.cards = [createCard(14, 'hearts'), createCard(13, 'hearts')]
-    second.cards = [createCard(14, 'spades'), createCard(13, 'clubs')]
-    const afterFirst = applyAction(started, started.toAct, 'check')
-    const other = afterFirst.toAct
-    if (!other) throw new Error('missing second actor')
-    const showdown = applyAction(afterFirst, other, 'check')
-    expect(showdown.status).toBe('showdown')
-    expect(showdown.winners).toHaveLength(2)
-    expect(showdown.players[0]?.stack).toBe(1000)
-    expect(showdown.players[1]?.stack).toBe(1000)
+  it('deals a flop after both players check the big blind option', () => {
+    const started = startHand(createWaitingTable([seat('a'), seat('b'), seat('c')]), () => 0.25)
+    let state = started
+    for (let i = 0; i < 6 && state.street === 'preflop' && state.status === 'betting'; i += 1) {
+      const actor = state.toAct
+      if (!actor) break
+      const player = state.players.find((seatPlayer) => seatPlayer.userId === actor)
+      state = applyAction(state, actor, player && player.bet < state.currentBet ? 'call' : 'check')
+    }
+    expect(state.street).toBe('flop')
+    expect(state.community).toHaveLength(3)
   })
 })
