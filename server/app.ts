@@ -1,19 +1,18 @@
 import cookieParser from 'cookie-parser'
 import express from 'express'
-import { claimDailyChips, createSession, publicUser, todayStamp, upsertUser, userFromSession } from './accounts'
-import { randomId } from './crypto'
-import { sql } from './db'
 import {
-  appOrigin,
-  consumeOauthState,
-  createOauthState,
-  exchangeGoogle,
-  exchangeX,
-  googleAuthUrl,
-  googleConfigured,
-  xAuthUrl,
-  xConfigured,
-} from './oauth'
+  claimDailyChips,
+  createSession,
+  getUserByHandle,
+  publicUser,
+  todayStamp,
+  upsertUser,
+  userFromSession,
+} from './accounts'
+import { sql } from './db'
+import { recordHandle } from './handles'
+import { isValidHandle, normalizeHandle } from '../src/game/handles'
+import { appOrigin } from './origin'
 import {
   actOnTable,
   createTable,
@@ -27,7 +26,6 @@ import {
 import type { PlayerAction } from '../src/game/tableEngine'
 
 const isProd = process.env.NODE_ENV === 'production'
-const allowDevLogin = !isProd || process.env.ALLOW_DEV_LOGIN === '1'
 
 export const app = express()
 app.set('trust proxy', 1)
@@ -57,14 +55,6 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true })
 })
 
-app.get('/api/config', (_req, res) => {
-  res.json({
-    google: googleConfigured(),
-    x: xConfigured(),
-    devLogin: allowDevLogin,
-  })
-})
-
 app.get('/api/me', async (req, res) => {
   const user = await userFromSession(req.cookies?.pp_session as string | undefined)
   if (!user) {
@@ -75,81 +65,28 @@ app.get('/api/me', async (req, res) => {
   res.json({ user: publicUser(user), invites })
 })
 
-app.get('/api/auth/google', async (req, res) => {
-  if (!googleConfigured()) {
-    res.status(503).json({ error: 'Google login is not configured yet.' })
+app.post('/api/auth/handle', async (req, res) => {
+  const handle = normalizeHandle(String(req.body?.handle ?? ''))
+  if (!isValidHandle(handle)) {
+    res.status(400).json({ error: 'Enter a valid X handle, like @yourname.' })
     return
   }
-  const state = await createOauthState('google')
-  res.redirect(googleAuthUrl(appOrigin(req), state))
-})
-
-app.get('/api/auth/google/callback', async (req, res) => {
   try {
-    const code = String(req.query.code ?? '')
-    const state = String(req.query.state ?? '')
-    const verifier = await consumeOauthState(state, 'google')
-    if (!code || verifier === null) throw new Error('Google login state is invalid.')
-    const profile = await exchangeGoogle(appOrigin(req), code)
-    const user = await upsertUser({
-      provider: 'google',
-      providerId: profile.providerId,
-      name: profile.name,
-      avatarUrl: profile.avatarUrl,
-    })
+    const existing = await getUserByHandle(handle)
+    const user =
+      existing ??
+      (await upsertUser({
+        provider: 'handle',
+        providerId: handle,
+        name: `@${handle}`,
+        handle,
+      }))
+    await recordHandle(handle, user.wallet_address).catch(() => undefined)
     setSessionCookie(res, await createSession(user.id))
-    res.redirect('/')
+    res.json({ user: publicUser(user) })
   } catch (error) {
-    res.redirect(`/?authError=${encodeURIComponent(error instanceof Error ? error.message : 'Google login failed')}`)
+    res.status(500).json({ error: error instanceof Error ? error.message : 'Could not create account.' })
   }
-})
-
-app.get('/api/auth/x', async (req, res) => {
-  if (!xConfigured()) {
-    res.status(503).json({ error: 'X login is not configured yet.' })
-    return
-  }
-  const verifier = randomId(32)
-  const state = await createOauthState('x', verifier)
-  res.redirect(xAuthUrl(appOrigin(req), state, verifier))
-})
-
-app.get('/api/auth/x/callback', async (req, res) => {
-  try {
-    const code = String(req.query.code ?? '')
-    const state = String(req.query.state ?? '')
-    const verifier = await consumeOauthState(state, 'x')
-    if (!code || !verifier) throw new Error('X login state is invalid.')
-    const profile = await exchangeX(appOrigin(req), code, verifier)
-    const user = await upsertUser({
-      provider: 'x',
-      providerId: profile.providerId,
-      name: profile.name,
-      handle: profile.handle,
-      avatarUrl: profile.avatarUrl,
-    })
-    setSessionCookie(res, await createSession(user.id))
-    res.redirect('/')
-  } catch (error) {
-    res.redirect(`/?authError=${encodeURIComponent(error instanceof Error ? error.message : 'X login failed')}`)
-  }
-})
-
-app.post('/api/auth/dev', async (req, res) => {
-  if (!allowDevLogin) {
-    res.status(404).json({ error: 'Not found' })
-    return
-  }
-  const name = String(req.body?.name ?? '').trim() || 'Local player'
-  const handle = String(req.body?.handle ?? '').replace(/^@/, '').trim().toLowerCase() || null
-  const user = await upsertUser({
-    provider: 'dev',
-    providerId: `${name}:${handle ?? 'none'}`,
-    name,
-    handle,
-  })
-  setSessionCookie(res, await createSession(user.id))
-  res.json({ user: publicUser(user) })
 })
 
 app.post('/api/auth/logout', async (req, res) => {
@@ -261,4 +198,15 @@ app.post('/api/tables/:id/invite', async (req, res) => {
 
 app.get('/api/time', (_req, res) => {
   res.json({ today: todayStamp() })
+})
+
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'Not found' })
+})
+
+app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error(error)
+  if (!res.headersSent) {
+    res.status(500).json({ error: 'Something went wrong.' })
+  }
 })

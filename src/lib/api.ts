@@ -50,10 +50,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  config: () => request<{ google: boolean; x: boolean; devLogin: boolean }>('/api/config'),
   me: () => request<{ user: PublicUser | null; invites?: Array<{ code: string; invited_handle: string }> }>('/api/me'),
-  devLogin: (name: string, handle: string) =>
-    request<{ user: PublicUser }>('/api/auth/dev', { method: 'POST', body: JSON.stringify({ name, handle }) }),
+  handleLogin: (handle: string) =>
+    request<{ user: PublicUser }>('/api/auth/handle', { method: 'POST', body: JSON.stringify({ handle }) }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   claim: () => request<{ user: PublicUser }>('/api/chips/claim', { method: 'POST' }),
   connectWallet: (address: string) =>
