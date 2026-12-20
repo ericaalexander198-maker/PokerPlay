@@ -32,6 +32,6 @@ npm start
 1. Import this repository in Vercel
 2. Add a Postgres `DATABASE_URL` for persistent multiplayer tables
 3. Build command: `npm run build`
-4. Start the Node server or use the included `/api` routes
+4. The build writes the Vercel API function to `api/index.js`
 
 Without `DATABASE_URL` on a serverless host, table state will not persist across instances. Local development uses PGlite automatically.
