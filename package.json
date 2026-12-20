@@ -1,25 +1,35 @@
 {
   "name": "pokerplay",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
+    "dev": "tsx server/index.ts",
+    "build": "tsc -b && vite build && node scripts/migrate.mjs",
+    "start": "NODE_ENV=production tsx server/index.ts",
     "lint": "oxlint",
-    "preview": "vite preview",
+    "preview": "NODE_ENV=production tsx server/index.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "cookie-parser": "^1.4.7",
+    "express": "^5.3.0",
     "framer-motion": "^12.23.26",
     "lucide-react": "^0.562.0",
+    "pg": "^8.23.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "tsx": "^4.23.16",
+    "viem": "^2.58.14"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.18",
+    "@types/cookie-parser": "^1.4.10",
+    "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
